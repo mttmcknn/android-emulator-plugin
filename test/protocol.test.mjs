@@ -117,6 +117,35 @@ test('mirror coalesces encoder resets and rejects unacknowledged input on discon
 });
 
 
+test('display reconnects after early ADB closes and preserves bytes after the probe', async () => {
+  const { connectWithRetry } = await import('../runtime/core/lib/mirror.mjs');
+  const net = await import('node:net');
+  const sockets = new Set();
+  let attempts = 0;
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    if (++attempts <= 4) socket.end();
+    else socket.write(Buffer.from([0, 1, 2, 3]));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const connection = await connectWithRetry(server.address().port, {
+      expectDummyByte: true, deadline: Date.now() + 3_000,
+    });
+    try {
+      assert.equal(attempts, 5);
+      assert.deepEqual(connection.rest, Buffer.from([1, 2, 3]));
+    } finally { connection.socket.destroy(); }
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('display connection times out when a server accepts TCP but never sends its handshake', async () => {
   const { connectWithRetry } = await import('../runtime/core/lib/mirror.mjs');
   const net = await import('node:net');

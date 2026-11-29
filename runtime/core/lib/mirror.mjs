@@ -91,6 +91,7 @@ export class ControlStreamParser {
 }
 
 export async function connectWithRetry(port, { expectDummyByte, deadline }) {
+  let retries = 0;
   while (Date.now() < deadline) {
     const connection = await new Promise((resolve) => {
       const socket = net.connect(port, '127.0.0.1');
@@ -116,7 +117,12 @@ export async function connectWithRetry(port, { expectDummyByte, deadline }) {
       socket.once('close', failed);
     });
     if (connection) return connection;
-    await sleep(Math.min(100, Math.max(0, deadline - Date.now())));
+    // ADB often accepts localhost connections before the guest is listening and
+    // immediately closes them. Probe sooner during startup, then back off to
+    // the usual cadence while keeping the original per-attempt/total bounds.
+    retries++;
+    const retryDelay = retries <= 2 ? 25 : retries <= 4 ? 50 : 100;
+    await sleep(Math.min(retryDelay, Math.max(0, deadline - Date.now())));
   }
   throw new Error('Timed out connecting to the on-device display server. Reconnect the display to try again.');
 }

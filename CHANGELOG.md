@@ -19,6 +19,8 @@ initial commit; no history from a retired or separate repository is inferred.
   corners, soft shadow and keyboard focus indicator.
 - Coalesce queued drag moves in the embedded panel while keeping touch-down,
   touch-up, and other controls in order.
+- Retry early Android display handshakes sooner when the guest server is still
+  starting, then back off without extending the existing timeouts.
 
 ## [2026.10.18+minimap.1]
 
