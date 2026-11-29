@@ -17,6 +17,8 @@ initial commit; no history from a retired or separate repository is inferred.
   controls; dragging one tab onto another still opens comparison.
 - Remove the dark edge around the streamed display while keeping its rounded
   corners, soft shadow and keyboard focus indicator.
+- Coalesce queued drag moves in the embedded panel while keeping touch-down,
+  touch-up, and other controls in order.
 
 ## [2026.10.18+minimap.1]
 

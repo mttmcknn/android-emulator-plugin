@@ -399,7 +399,14 @@ function connectBridge() {
   transport = {
     send: (value) => {
       if (!streamSession) return false;
-      outbox.push(value);
+      // If the host is busy, obsolete pointer positions should not build up.
+      // Never cross down/up, key events, or other commands to merge moves.
+      const last = outbox.at(-1);
+      if (value.t === 'touch' && value.a === 2 && last?.t === 'touch' && last.a === 2) {
+        outbox[outbox.length - 1] = value;
+      } else {
+        outbox.push(value);
+      }
       flush();
       return true;
     },

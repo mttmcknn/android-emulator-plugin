@@ -11,8 +11,8 @@ async function until(check) {
   assert.ok(check(), 'expected panel transition');
 }
 
-function panel(bridge = true) {
-  const events = new Map(), hostEvents = new Map(), polls = [], calls = [], sockets = [];
+function panel(bridge = true, holdInputs = false) {
+  const events = new Map(), hostEvents = new Map(), polls = [], calls = [], sockets = [], inputs = [];
   let intersection;
   let nextId = 0;
   const document = { hidden: false, documentElement: {}, addEventListener: (name, fn) => events.set(name, fn) };
@@ -27,7 +27,12 @@ function panel(bridge = true) {
       onTeardown: (fn) => hostEvents.set('teardown', fn),
       callTool: (_, args) => {
         calls.push(args);
-        if (!args.wait) return Promise.resolve({});
+        if (!args.wait) {
+          if (holdInputs && args.send?.[0]?.t !== 'bye') {
+            return new Promise((resolve) => inputs.push(() => resolve({})));
+          }
+          return Promise.resolve({});
+        }
         return new Promise((resolve, reject) => polls.push({ args, reject, resolve: (messages = []) => resolve({ structuredContent: { messages } }) }));
       },
     },
@@ -56,7 +61,7 @@ function panel(bridge = true) {
     connect();
   `, context);
   return {
-    polls, calls, sockets, document,
+    polls, calls, sockets, document, inputs,
     run: (code) => vm.runInContext(code, context),
     event: (name) => events.get(name)(),
     intersect: (visible) => intersection([{ isIntersecting: visible, intersectionRect: { width: visible ? 100 : 0, height: 200 } }]),
@@ -179,6 +184,34 @@ test('a helper-expired session recovers even when the host did not deliver a vis
   await tick();
   assert.equal(p.run('connected'), true);
   assert.equal(p.run('received'), 2);
+  p.teardown();
+  p.polls.at(-1).resolve();
+  await tick();
+});
+
+
+test('embedded control retains the newest queued move between gesture and key boundaries', async () => {
+  const p = panel(true, true);
+  await tick();
+  p.run(`
+    transport.send({ t: 'touch', a: 0, x: 0 });
+    for (let x = 1; x <= 60; x++) transport.send({ t: 'touch', a: 2, x });
+    transport.send({ t: 'touch', a: 1, x: 60 });
+    transport.send({ t: 'key', a: 2, x: 68 });
+    transport.send({ t: 'touch', a: 0, x: 70 });
+    transport.send({ t: 'touch', a: 2, x: 71 });
+    transport.send({ t: 'touch', a: 2, x: 72 });
+    transport.send({ t: 'touch', a: 1, x: 72 });
+  `);
+  assert.equal(p.inputs.length, 1, 'do not start a second send while one is in flight');
+  p.inputs[0]();
+  await until(() => p.inputs.length === 2);
+  const sends = p.calls.filter((call) => call.send);
+  assert.deepEqual(JSON.parse(JSON.stringify(sends[1].send)),
+    [{ t: 'touch', a: 2, x: 60 }, { t: 'touch', a: 1, x: 60 },
+     { t: 'key', a: 2, x: 68 }, { t: 'touch', a: 0, x: 70 },
+     { t: 'touch', a: 2, x: 72 }, { t: 'touch', a: 1, x: 72 }]);
+  p.inputs[1]();
   p.teardown();
   p.polls.at(-1).resolve();
   await tick();
